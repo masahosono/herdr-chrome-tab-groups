@@ -28,6 +28,7 @@ import {
   shared,
   setShared,
   props,
+  layoutOptions,
   theme,
   updates,
   window as hostWindow,
@@ -1105,6 +1106,19 @@ export default class ChromeTabGroups extends View {
     return after ? l.bottom(-1) : l.top(-1);
   }
 
+  // Settings › Look › Space marks: a lettered tile (default) or a color dot like Herdr's own.
+  spaceMark(space) {
+    if (layoutOptions().space_marks !== "color") return this.spaceTile(space, 18, 11);
+    const t = theme();
+    const color = (shared(KEY_COLORS) || {})[space.id];
+    return h_flex()
+      .w(18)
+      .flex_none()
+      .items_center()
+      .justify_center()
+      .child(div().size(9).rounded(3).bg((color && t[color]) || TILE_NONE));
+  }
+
   spaceTile(space, size, text) {
     const colors = shared(KEY_COLORS) || {};
     const bg = TILE[colors[space.id]] || TILE_NONE;
@@ -1179,7 +1193,7 @@ export default class ChromeTabGroups extends View {
         .child(svg(ICON("branch")).size(12).flex_none().text_color(t.dim));
     }
     return row
-      .child(this.spaceTile(space, 18, 11))
+      .child(this.spaceMark(space))
       .child(div().max_w(150).truncate().text_size(13).text_color(t.foreground).child(space.name))
       .child(
         h_flex()
