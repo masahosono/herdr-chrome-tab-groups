@@ -8,6 +8,15 @@ This is a layout for the [herdr.dev gallery](https://herdr.dev/gallery/). The re
 
 Anyone should be able to install it as is, so keep it self-contained. There is no `keys.json`; the layout works with Herdr's default keys.
 
+## Following Herdr's layout
+
+This layout is Herdr's own layout (the shipped `main`) with one change: the Spaces list is the `chrome-tab-groups` mod, which adds Chrome-like tab groups. When Herdr updates `main`, follow it:
+
+1. Read the new entries in Herdr's [CHANGELOG](https://github.com/herdrdev/herdr-app/blob/master/CHANGELOG.md) and compare `~/.config/herdr-app/layouts/main.json` with `layouts/chrome-tab-groups.json`.
+2. Copy the new `main.json` whole. Keep only these differences: `preview` points at `layouts/chrome-tab-groups.png`, `cloned_from` records `main` and the Herdr version (`herdr-app --version`), and the `spaces` block's `content` is `{ "mod": "chrome-tab-groups" }`.
+3. Check `~/.config/herdr-app/mods/sheet-side/` (the Spaces part in `spaces.js` and `main.js`) for changes to what the Spaces list draws, such as marks, the heading, the search field or the rail, and for options the layout reads with `layoutOptions()`. Mirror them in `mods/chrome-tab-groups/main.js`.
+4. Update RECIPE.md, and retake `preview.png` if the look changed.
+
 ## Running it while developing
 
 Link the repository into `~/.config/herdr-app/` file by file, so edits show up in the app:
@@ -32,13 +41,14 @@ cp $R/mods/chrome-tab-groups/icons/*.svg $M/icons/
 
 ### `layouts/chrome-tab-groups.json`
 
-Cloned from the shipped `main` with `herdr-app do layout.clone` (it records `cloned_from`). Shipped layouts (`main`, `terminals`, `win98`) are read-only and overwritten on every start, so edit this one. Its `brand`, `spaces` and `sidebar-footer` blocks use the `chrome-tab-groups` mod.
+A copy of the shipped `main` (see "Following Herdr's layout"). Shipped layouts (`main`, `terminals`, `win98`) are read-only and overwritten on every start, so edit this one. Only its `spaces` block uses the `chrome-tab-groups` mod; the rest is Herdr's `sheet-side`, `sheet-tabs` and `sheet-pane`.
 
 ### `mods/chrome-tab-groups/`
 
 The layout's only mod. Its gotchas are under "Watch out" in RECIPE.md.
 
-- **Views**: `props().view` picks what a copy draws. The layout uses `bar` (the sidebar's top bar), `footer` (Settings and Add machine) and the default `list` (the Spaces list). The mod opens its own popups (`space-menu`, `group-menu`) as more views through `openOverlay`. The `Chrome` class draws `bar` and `footer`.
+- **Views**: `props().view` picks what a copy draws. The layout uses the default `list` (the Spaces list). The mod opens its own popups (`space-menu`, `group-menu`) as more views through `openOverlay`.
+- **Marks**: `spaceMark` draws a space's mark the way `sheet-side` does, following `layoutOptions().space_marks` (`color` or `letter`).
 - **Groups**: `list` in the saved data holds the groups (id, name, color, folded) and `of` maps spaces to groups. Change them with `changeGroups` (shares the change and writes the file) or `shareGroups` (shares it only; the list writes the file later).
 - **Tab tree**: `tabRows` draws one row per tab; a tab with two or more panes gets side-by-side `pill`s. A pill's `×` shows only on the focused pane and on `hoverPane`.
 - **Icons**: SVGs live in `icons/`; `ICON(name)` gives `mods/chrome-tab-groups/icons/<name>.svg`.

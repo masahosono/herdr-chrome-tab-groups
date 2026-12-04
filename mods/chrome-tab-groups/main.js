@@ -1,13 +1,10 @@
 // chrome-tab-groups: the mod of the herdr-chrome-tab-groups layout. MIT.
 //
-// The mod of the Chrome Tab Groups layout. Its main part is the Spaces list:
-// spaces in colored tab groups (like Chrome's), a tab tree
-// under each space, drag and drop, and right-click menus. The same module also
-// draws the sidebar's top bar and footer, and its own popups: `props().view`
-// picks what this copy shows.
+// The mod of the Chrome Tab Groups layout: the Spaces list of Herdr's own
+// layout, with spaces in colored tab groups (like Chrome's), a tab tree under
+// each space, drag and drop, and right-click menus. Everything else in the
+// sidebar is Herdr's `sheet-side`. `props().view` picks what this copy shows.
 //   "list"        (default) the sidebar list
-//   "bar"         the sidebar's top bar (search + sidebar fold buttons, no logo)
-//   "footer"      the sidebar footer (Settings, Add machine)
 //   "space-menu"  a space's right-click menu
 //   "group-menu"  a group's menu, like a Chrome tab group's: its name, colors,
 //                 ungroup
@@ -29,8 +26,8 @@ import {
   setShared,
   props,
   layoutOptions,
+  keys,
   theme,
-  updates,
   window as hostWindow,
 } from "herdr";
 
@@ -56,16 +53,12 @@ const GROUP = {
   ansi1: "#ff8bcb",
 };
 const GROUP_TEXT = "#202124";
-// Space avatar tiles.
-const TILE = {
-  ansi6: "#22a99a",
-  ansi3: "#e3814f",
-  ansi4: "#5b8def",
-  ansi5: "#8b7cf6",
-  ansi2: "#3fae6a",
-  ansi1: "#d9649a",
-};
-const TILE_NONE = "#80868b";
+// Space marks, as Herdr's own layout draws them (Settings › Look › Space marks):
+// a dot in the theme's color, or a square in a strong color with the first letter.
+const STRONG = { ansi6: "#1b8a7e", ansi3: "#c8653a", ansi4: "#3f74d9", ansi5: "#7461e0", ansi2: "#2f8f55", ansi1: "#c24f84" };
+const HEX = /^#[0-9a-f]{6}$/i;
+// The whole leading emoji, the same rule as Herdr's spaces list.
+const EMOJI = /^(?:[#*0-9]️?⃣|\p{Regional_Indicator}{2}|(?:\p{Emoji_Presentation}|(?=[\u{1F000}-\u{1FFFF}])\p{Extended_Pictographic}|\p{Extended_Pictographic}(?=️)|\p{Emoji_Modifier_Base}(?=\p{Emoji_Modifier}))️?[\p{Emoji_Modifier}\u{E0020}-\u{E007F}]*(?:‍\p{Extended_Pictographic}️?\p{Emoji_Modifier}?)*)(?![\p{Grapheme_Extend}\p{Emoji_Modifier}‍])/u;
 
 const RAIL_BELOW = 160;
 const DRAG_START_PX = 4;
@@ -333,9 +326,7 @@ function mostUrgent(list) {
   return best;
 }
 
-// ---------------------------------------------------------------- top bar and footer
-
-const DEFAULT_WIDTH = 268;
+// ---------------------------------------------------------------- marks and search
 
 function isMac() {
   try {
@@ -345,156 +336,56 @@ function isMac() {
   }
 }
 
-function updateReady() {
-  try {
-    const u = updates();
-    return !!(u && u.app && u.app.ready);
-  } catch (_e) {
-    return false;
-  }
+const lettersOn = () => layoutOptions().space_marks === "letter";
+
+function leadingEmoji(name) {
+  return EMOJI.exec(name || "")?.[0] || null;
 }
 
-// Keeps a press on a control from dragging the window (the bar is window_drag).
-function stopPress(el) {
-  return el.on_mouse_down("left", (_e, cx) => cx.stop_propagation());
+// The color a space shows: a strong one under a letter, else the theme's.
+function markFill(t, color) {
+  if (HEX.test(color || "")) return color;
+  const c = color || COLOR_NAMES[0];
+  return (lettersOn() && STRONG[c]) || t[c] || t[COLOR_NAMES[0]];
 }
 
-// Draws the "bar" and "footer" views for the main view below.
-class Chrome {
-  constructor(footer) {
-    this.footer = footer;
-    this.width = 0;
-  }
+function luminance(hex) {
+  const [r, g, b] = [1, 3, 5]
+    .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
 
-  onSize(size, cx) {
-    if (Math.abs(size.width - this.width) < 0.5) return;
-    this.width = size.width;
-    // The top bar spans the sidebar, so its width is the sidebar's width.
-    if (!this.footer) {
-      const collapsed = this.width < RAIL_BELOW;
-      if (shared("sidebar.collapsed") !== collapsed) setShared("sidebar.collapsed", collapsed);
-      if (!collapsed && shared("sidebar.width") !== Math.round(this.width)) {
-        setShared("sidebar.width", Math.round(this.width));
-      }
-    }
-    cx.notify();
-  }
+function letterMark(name, fill, size, text) {
+  // White on the strong colors; on a custom color, whichever reads better.
+  const dark = HEX.test(fill) && !Object.values(STRONG).includes(fill) && luminance(fill) > 0.18;
+  return h_flex()
+    .size(size)
+    .flex_none()
+    .rounded(5)
+    .bg(fill)
+    .items_center()
+    .justify_center()
+    .text_size(text)
+    .font_bold()
+    .text_color(dark ? "#1b1b1b" : "#ffffff")
+    .child(leadingEmoji(name) || [...(name || "")][0]?.toUpperCase() || "?");
+}
 
-  toggleSidebar() {
-    const narrow = this.width > 0 && this.width < RAIL_BELOW;
-    if (narrow) {
-      const saved = Number(shared("sidebar.width"));
-      const px = saved >= RAIL_BELOW ? saved : DEFAULT_WIDTH;
-      run("layout.resize", { id: "sidebar", px });
-      setShared("sidebar.collapsed", false);
-    } else {
-      if (this.width >= RAIL_BELOW) setShared("sidebar.width", Math.round(this.width));
-      run("layout.resize", { id: "sidebar", px: isMac() ? 76 : 44 });
-      setShared("sidebar.collapsed", true);
-    }
-  }
-
-  ghostButton(id, icon, tip, action) {
-    const t = theme();
-    return stopPress(
-      div()
-        .id(id)
-        .size(26)
-        .flex_none()
-        .rounded(6)
-        .flex()
-        .items_center()
-        .justify_center()
-        .cursor_pointer()
-        .text_color(t.muted)
-        .hover((s) => s.bg(t.hover).text_color(t.foreground))
-        .tooltip(tip)
-        .on_click((_e, cx) => {
-          action();
-          cx.stop_propagation();
-        })
-        .child(svg(ICON(icon)).size(15).text_color(t.muted)),
-    );
-  }
-
-  renderBar() {
-    const mac = isMac();
-    const narrow = this.width > 0 && this.width < RAIL_BELOW;
-    const row = h_flex()
-      .id("root")
-      .on_size_change((size, cx) => this.onSize(size, cx))
-      .size_full()
-      .items_center()
-      .pl(mac ? 76 : 8)
-      .pr(narrow ? 0 : 10)
-      .gap(2);
-    if (narrow) {
-      return row.child(this.ghostButton("bar-sidebar", "sidebar", "Show sidebar", () => this.toggleSidebar()));
-    }
-    return row
-      .child(div().flex_1())
-      .child(this.ghostButton("bar-search", "search", "Search", () => run("mod.open", { name: "picker" })))
-      .child(this.ghostButton("bar-sidebar", "sidebar", "Fold sidebar", () => this.toggleSidebar()));
-  }
-
-  footerRow(id, icon, label, color, dot, action) {
-    const t = theme();
-    const narrow = this.width > 0 && this.width < RAIL_BELOW;
-    let row = h_flex()
-      .id(id)
-      .h(28)
-      .px(8)
-      .gap(8)
-      .items_center()
-      .rounded(7)
-      .cursor_pointer()
-      .text_size(12.5)
-      .text_color(color)
-      .hover((s) => s.bg(t.hover))
-      .on_click(() => action());
-    if (narrow) row = row.justify_center().px(0).tooltip(label);
-    const glyph = div()
-      .relative()
-      .flex_none()
-      .size(14)
-      .child(svg(ICON(icon)).size(14).text_color(color))
-      .when(dot && narrow, (el) =>
-        el.child(div().absolute().top(-2).right(-2).size(6).rounded_full().bg(t.accent)),
-      );
-    row = row.child(glyph);
-    if (!narrow) {
-      row = row.child(div().truncate().child(label));
-      if (dot) row = row.child(div().flex_none().size(6).rounded_full().bg(t.accent));
-    }
-    return row;
-  }
-
-  renderFooter() {
-    const t = theme();
-    return v_flex()
-      .id("root")
-      .on_size_change((size, cx) => this.onSize(size, cx))
-      .size_full()
-      .border_t(1)
-      .border_color(t.border)
-      .px(8)
-      .py(6)
-      .gap(0)
-      .child(
-        this.footerRow("foot-settings", "settings", "Settings", t.foreground, updateReady(), () =>
-          run("app.settings"),
-        ),
-      )
-      .child(
-        this.footerRow("foot-machine", "plus", "Add machine", t.dim, false, () =>
-          run("mod.open", { name: "machine-add" }),
-        ),
-      );
-  }
-
-  render() {
-    return this.footer ? this.renderFooter() : this.renderBar();
-  }
+// "cmd-shift-p" as Herdr writes it: ⇧⌘P on macOS, Ctrl ⇧ P elsewhere.
+function shortcutLabel(binding, mac) {
+  const stroke = String(binding || "").split(/\s+/).filter(Boolean)[0];
+  if (!stroke) return "";
+  const order = ["control", "alt", "shift", "platform", "function"];
+  const labels = mac
+    ? { control: "⌃", alt: "⌥", shift: "⇧", platform: "⌘", function: "Fn" }
+    : { control: "Ctrl", alt: "Alt", shift: "⇧", platform: "Super", function: "Fn" };
+  const mods = { ctrl: "control", alt: "alt", shift: "shift", fn: "function", cmd: "platform", super: "platform", win: "platform", secondary: mac ? "platform" : "control" };
+  const parts = stroke.split("-");
+  const key = parts.pop();
+  const held = new Set(parts.map((p) => mods[p.toLowerCase()]).filter(Boolean));
+  const name = key === "escape" ? "Esc" : key.charAt(0).toUpperCase() + key.slice(1);
+  return [...order.filter((m) => held.has(m)).map((m) => labels[m]), name].join(mac ? "" : " ");
 }
 
 // ---------------------------------------------------------------- the view
@@ -503,10 +394,6 @@ export default class ChromeTabGroups extends View {
   init(_props, cx) {
     const p = props() || {};
     this.view = p.view || "list";
-    if (this.view === "bar" || this.view === "footer") {
-      this.chrome = new Chrome(this.view === "footer");
-      return;
-    }
     if (this.view === "group-menu") {
       this.initGroupMenu(p, cx);
       return;
@@ -670,7 +557,7 @@ export default class ChromeTabGroups extends View {
     const colors = { ...((shared(KEY_COLORS) && typeof shared(KEY_COLORS) === "object" && shared(KEY_COLORS)) || {}) };
     let changed = false;
     for (const id of Object.keys(colors)) {
-      if (isGone(id) || !COLOR_NAMES.includes(colors[id])) {
+      if (isGone(id) || !(COLOR_NAMES.includes(colors[id]) || HEX.test(colors[id] || ""))) {
         delete colors[id];
         changed = true;
       }
@@ -679,7 +566,7 @@ export default class ChromeTabGroups extends View {
       if (colors[s.id] || s.name === "~") continue;
       const used = {};
       for (const c of COLOR_NAMES) used[c] = 0;
-      for (const id of Object.keys(colors)) used[colors[id]] += 1;
+      for (const id of Object.keys(colors)) if (colors[id] in used) used[colors[id]] += 1;
       let best = COLOR_NAMES[0];
       for (const c of COLOR_NAMES) if (used[c] < used[best]) best = c;
       colors[s.id] = best;
@@ -1106,35 +993,31 @@ export default class ChromeTabGroups extends View {
     return after ? l.bottom(-1) : l.top(-1);
   }
 
-  // Settings › Look › Space marks: a lettered tile (default) or a color dot like Herdr's own.
-  spaceMark(space) {
-    if (layoutOptions().space_marks !== "color") return this.spaceTile(space, 18, 11);
+  // Settings › Look › Space marks, drawn as Herdr's own list does: a color dot
+  // (or the name's leading emoji) in a 15px slot, or an 18px lettered square.
+  // On the rail the dot is a size up.
+  spaceMark(space, rail) {
     const t = theme();
-    const color = (shared(KEY_COLORS) || {})[space.id];
+    const fill = markFill(t, (shared(KEY_COLORS) || {})[space.id]);
+    if (lettersOn()) return letterMark(space.name, fill, 18, 10.5);
+    const emoji = leadingEmoji(space.name);
+    if (rail) {
+      return emoji
+        ? div().text_size(14).child(emoji)
+        : div().size(12).rounded(4).bg(fill).opacity(space.active ? 1 : 0.75);
+    }
     return h_flex()
-      .w(18)
+      .w(15)
       .flex_none()
       .items_center()
       .justify_center()
-      .child(div().size(9).rounded(3).bg((color && t[color]) || TILE_NONE));
+      .child(emoji ? div().text_size(13).child(emoji) : div().size(9).rounded(3).bg(fill));
   }
 
-  spaceTile(space, size, text) {
-    const colors = shared(KEY_COLORS) || {};
-    const bg = TILE[colors[space.id]] || TILE_NONE;
-    const letter = (space.name || "?").trim().charAt(0).toUpperCase() || "?";
-    return div()
-      .size(size)
-      .flex_none()
-      .rounded(5)
-      .bg(bg)
-      .flex()
-      .items_center()
-      .justify_center()
-      .text_size(text)
-      .font_bold()
-      .text_color("#ffffff")
-      .child(letter);
+  // The name next to the mark: a leading emoji shown as the dot isn't repeated.
+  shownName(space) {
+    const emoji = leadingEmoji(space.name);
+    return emoji && !lettersOn() ? space.name.slice(emoji.length).trimStart() : space.name;
   }
 
   spaceRow(space, ctx) {
@@ -1193,8 +1076,8 @@ export default class ChromeTabGroups extends View {
         .child(svg(ICON("branch")).size(12).flex_none().text_color(t.dim));
     }
     return row
-      .child(this.spaceMark(space))
-      .child(div().max_w(150).truncate().text_size(13).text_color(t.foreground).child(space.name))
+      .child(this.spaceMark(space, false))
+      .child(div().max_w(150).truncate().text_size(13).text_color(t.foreground).child(this.shownName(space)))
       .child(
         h_flex()
           .flex_1()
@@ -1528,6 +1411,30 @@ export default class ChromeTabGroups extends View {
       .child(svg(ICON(folded ? "chevron-right" : "chevron-down")).size(12).flex_none().text_color(t.dim));
   }
 
+  // Herdr's "Search or run" field: opens the command palette.
+  searchField(mac) {
+    const t = theme();
+    const binding = keys().find((k) => k.section === "global" && k.action === "app.palette");
+    const hint = shortcutLabel(binding && binding.keys, mac);
+    return h_flex()
+      .id("search")
+      .h(28)
+      .flex_1()
+      .min_w(0)
+      .items_center()
+      .px(9)
+      .gap(8)
+      .rounded(7)
+      .bg(t.hover)
+      .text_color(t.dim)
+      .hover((s) => s.bg(t.selected).text_color(t.foreground))
+      .cursor_pointer()
+      .on_click(() => run("app.palette"))
+      .child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none())
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).child("Search or run"))
+      .when(!!hint && this.width >= 210, (el) => el.child(div().flex_none().text_size(11).child(hint)));
+  }
+
   renderList(model) {
     const t = theme();
     const byTab = panesByTab();
@@ -1548,21 +1455,29 @@ export default class ChromeTabGroups extends View {
         .on_mouse_move((_e, cx) => this.endMove(cx))
         .when(endLine, (el) => el.child(this.line(false))),
     );
+    const mac = isMac();
+    // On macOS the window buttons take the top bar, so search sits here, as in Herdr's layout.
+    const searchRow = mac && !hostWindow()?.fullscreen;
     return v_flex()
       .id("root")
       .on_size_change((size, cx) => this.onSize(size, cx))
       .size_full()
+      .text_size(13)
+      .when(searchRow, (el) => el.child(h_flex().flex_none().px(8).child(this.searchField(mac))))
       .child(
         h_flex()
-          .h(31)
+          .h(30)
           .flex_none()
-          .pl(14)
-          .pr(8)
-          .gap(2)
+          .mt(1)
+          .mx(8)
+          .px(8)
           .items_center()
-          .child(div().flex_1().text_size(11.5).text_color(t.dim).child("Spaces"))
-          .child(this.iconButton("new-group", "group-plus", "New group", (cx) => this.openNewGroup("", cx), t.dim, 22))
-          .child(this.iconButton("new-space", "plus", "New space", () => this.newSpace(""), t.dim, 22)),
+          .text_size(11.5)
+          .font_medium()
+          .text_color(t.dim)
+          .child(div().flex_1().child("Spaces"))
+          .child(this.iconButton("new-group", "group-plus", "New group", (cx) => this.openNewGroup("", cx), t.dim, 26))
+          .child(this.iconButton("new-space", "plus", "New space", () => this.newSpace(""), t.dim, 26)),
       )
       .child(
         v_flex()
@@ -1586,13 +1501,11 @@ export default class ChromeTabGroups extends View {
       );
   }
 
-  // The rail: numbered compact rows and group tiles.
+  // The rail: each space's mark, and group tiles.
   renderRail(model) {
     const t = theme();
     const items = [];
-    let n = 0;
     const compactRow = (s, mk, groupId) => {
-      n += 1;
       const mark =
         s.status === "working"
           ? svg(ICON("spinner")).size(9).text_color(t.working).spin(900)
@@ -1623,7 +1536,7 @@ export default class ChromeTabGroups extends View {
           cx.stop_propagation();
           this.openSpaceMenu(s, groupId, mk);
         })
-        .child(String(n))
+        .child(this.spaceMark(s, true))
         .when(!!mark, (el) => el.child(div().absolute().top(2).right(2).child(mark)));
     };
     for (const m of model) {
@@ -1893,7 +1806,6 @@ export default class ChromeTabGroups extends View {
   // ------------------------------------------------------------ render
 
   render() {
-    if (this.chrome) return this.chrome.render();
     if (this.view === "space-menu") return this.renderSpaceMenu();
     if (this.view === "group-menu") return this.renderGroupMenu();
     const model = this.buildModel();
